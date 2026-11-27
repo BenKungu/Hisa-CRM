@@ -18,7 +18,7 @@ import {
   DollarSign, 
   Anchor,
   Shield,
-  Heart
+
 } from "react-feather";
 
 import { all_routes } from "../../routes/all_routes";
@@ -164,7 +164,7 @@ const SidebarNav = () => {
                 </li>
                 <li className={pathname?.includes("/gi-policies") ? "active" : ""}>
                   <Link to="/gi-policies">
-                    <Heart size={16} /> <span>Businesses</span>
+                    <DollarSign size={16} /> <span>Businesses</span>
                   </Link>
                 </li>
                 <li className="menu-title">
