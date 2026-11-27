@@ -16,7 +16,9 @@ import {
   RefreshCw,
   Box,
   DollarSign, 
-  Anchor
+  Anchor,
+  Shield,
+  Heart
 } from "react-feather";
 
 import { all_routes } from "../../routes/all_routes";
@@ -141,6 +143,11 @@ const SidebarNav = () => {
                 <li className="menu-title">
                   <span>OLD MUTUAL</span>
                 </li>
+                <li className={pathname?.includes("/om-policies") ? "active" : ""}>
+                  <Link to="/om-policies">
+                    <Shield size={16} /> <span>Policies</span>
+                  </Link>
+                </li>
                 <li className={pathname?.includes("mmf") ? "active" : ""}>
                   <Link to="/mmf">
                     <DollarSign size={16} />
@@ -150,6 +157,14 @@ const SidebarNav = () => {
                 <li className={pathname?.includes("/om-applications") ? "active" : ""}>
                   <Link to="/om-applications">
                     <Anchor size={16} /> <span>Applications</span>
+                  </Link>
+                </li>
+                <li className="menu-title">
+                  <span>GI & MEDICAL</span>
+                </li>
+                <li className={pathname?.includes("/gi-policies") ? "active" : ""}>
+                  <Link to="/gi-policies">
+                    <Heart size={16} /> <span>Renewals & New Business</span>
                   </Link>
                 </li>
                 <li className="menu-title">

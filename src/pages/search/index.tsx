@@ -21,6 +21,8 @@ const SearchResults = () => {
     policies: SearchResult[];
     agents: SearchResult[];
     mmf: SearchResult[];
+    omPolicies?: SearchResult[];
+    giPolicies?: SearchResult[];
     applications: SearchResult[];
   } | null>(null);
   const [loading, setLoading] = useState(false);
@@ -58,6 +60,8 @@ const SearchResults = () => {
            (results.policies?.length || 0) + 
            (results.agents?.length || 0) + 
            (results.mmf?.length || 0) +
+           (results.omPolicies?.length || 0) +
+           (results.giPolicies?.length || 0) +
            (results.applications?.length || 0);
   };
 
@@ -209,6 +213,62 @@ const SearchResults = () => {
               <div style={{ fontSize: '12px', color: '#999' }}>{item.subtitle}</div>
             </div>
             <Link to={item.url} className="btn btn-sm" style={{ backgroundColor: '#475569', color: '#fff', border: 'none' }}>
+              View
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </div>
+  </div>
+)}
+
+{/* Old Mutual Policies */}
+{results.omPolicies && results.omPolicies.length > 0 && (
+  <div className="card mb-3">
+    <div className="card-header" style={{ backgroundColor: '#f8f9fa', borderLeft: '4px solid #2a9d36' }}>
+      <h5 className="card-title mb-0">
+        🛡️ Old Mutual Policies ({results.omPolicies.length})
+      </h5>
+    </div>
+    <div className="card-body">
+      <ul className="list-group list-group-flush">
+        {results.omPolicies.map((item) => (
+          <li key={item.id} className="list-group-item d-flex justify-content-between align-items-center">
+            <div>
+              <Link to={item.url} style={{ fontWeight: '500', color: '#2a9d36' }}>
+                {item.label}
+              </Link>
+              <div style={{ fontSize: '12px', color: '#999' }}>{item.subtitle}</div>
+            </div>
+            <Link to={item.url} className="btn btn-sm" style={{ backgroundColor: '#2a9d36', color: '#fff', border: 'none' }}>
+              View
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </div>
+  </div>
+)}
+
+{/* GI & Medical */}
+{results.giPolicies && results.giPolicies.length > 0 && (
+  <div className="card mb-3">
+    <div className="card-header" style={{ backgroundColor: '#f8f9fa', borderLeft: '4px solid #0d6efd' }}>
+      <h5 className="card-title mb-0">
+        ❤️ GI & Medical ({results.giPolicies.length})
+      </h5>
+    </div>
+    <div className="card-body">
+      <ul className="list-group list-group-flush">
+        {results.giPolicies.map((item) => (
+          <li key={item.id} className="list-group-item d-flex justify-content-between align-items-center">
+            <div>
+              <Link to={item.url} style={{ fontWeight: '500', color: '#0d6efd' }}>
+                {item.label}
+              </Link>
+              <div style={{ fontSize: '12px', color: '#999' }}>{item.subtitle}</div>
+            </div>
+            <Link to={item.url} className="btn btn-sm" style={{ backgroundColor: '#0d6efd', color: '#fff', border: 'none' }}>
               View
             </Link>
           </li>

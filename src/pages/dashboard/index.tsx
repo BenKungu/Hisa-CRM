@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import ReactApexChart from 'react-apexcharts';
+import { Link } from 'react-router-dom';
 import {
   Users,
   FileText,
@@ -18,6 +19,7 @@ import Header from '../header';
 import SidebarNav from '../sidebar';
 import { dashboardService } from '../../services/dashboard';
 import { mmfService } from '../../services/mmf';
+import { omService } from '../../services/om';
 import { useIsMobile } from '../../hooks/useIsMobile';
 
 // ============================================================================
@@ -88,6 +90,7 @@ const AdminDashboard = () => {
   const [performance, setPerformance] = useState<{ years: number[]; actual: number[]; potential: number[] } | null>(null);
 
   const [mmfStats, setMmfStats] = useState<{ accounts: number; holderRows: number; distinctClients: number } | null>(null);
+  const [omStats, setOmStats] = useState<{ total: number; active: number; inArrears: number; activePremium: number; activeArrears: number } | null>(null);
 
   useEffect(() => {
     const userData = authService.getCurrentUser();
@@ -118,6 +121,18 @@ useEffect(() => {
     }
   };
   loadMmfStats();
+}, []);
+
+useEffect(() => {
+  const loadOmStats = async () => {
+    try {
+      const res = await omService.getOmStats();
+      if (res.success) setOmStats(res.data);
+    } catch (err) {
+      console.error('OM stats fetch failed:', err);
+    }
+  };
+  loadOmStats();
 }, []);
 
   // ==========================================================================
@@ -719,7 +734,7 @@ useEffect(() => {
                 <div className="card-body kpi-body">
                   <div className="d-flex justify-content-between align-items-start">
                     <div>
-                      <span className="kpi-label">MMF Accounts</span>
+                      <span className="kpi-label">Old Mutual · MMF Accounts</span>
                       <h3 className="kpi-value" style={{ color: '#6f42c1' }}>
                         {mmfStats?.accounts ?? 0}
                       </h3>
@@ -728,9 +743,14 @@ useEffect(() => {
                       <DollarSign size={20} color="#6f42c1" />
                     </div>
                   </div>
-                  <span className="kpi-sub">
+                  <span className="kpi-sub d-block">
                     {mmfStats?.accounts ?? 0} accounts held by {mmfStats?.distinctClients ?? 0} clients
                   </span>
+                  {omStats && omStats.total > 0 && (
+                    <Link to="/om-policies" className="kpi-sub d-block mt-1">
+                      OM life policies: <strong>{omStats.active}</strong> active of {omStats.total}
+                    </Link>
+                  )}
                 </div>
               </div>
             </div>
@@ -761,9 +781,14 @@ useEffect(() => {
                     </div>
                   </div>
                   <div className="mt-2">
-                    <span className="kpi-sub">
+                    <span className="kpi-sub d-block">
                       {stats.lapsedPolicies} lapsed · {stats.lapsedRate.toFixed(1)}% of book
                     </span>
+                    {omStats && omStats.inArrears > 0 && (
+                      <Link to="/om-policies" className="kpi-sub d-block mt-1" title={`KES ${formatCurrency(omStats.activeArrears)}`}>
+                        Old Mutual: KES {formatCompact(omStats.activeArrears)} on {omStats.inArrears} active policies
+                      </Link>
+                    )}
                   </div>
                 </div>
               </div>

@@ -12,6 +12,8 @@ import {
 } from 'react-feather';
 import { clientService } from '../../services/client';
 import { policyService } from '../../services/policy';
+import { omService } from '../../services/om';
+import { giService } from '../../services/gi';
 import { useIsMobile } from '../../hooks/useIsMobile';
 
 // ============================================================================
@@ -93,6 +95,8 @@ const AdminClients = () => {
   const [modalAction, setModalAction] = useState<'view' | 'delete' | null>(null);
   const [selectedClient, setSelectedClient] = useState<Client | null>(null);
   const [clientPolicies, setClientPolicies] = useState<Policy[]>([]);
+  const [clientOmPolicies, setClientOmPolicies] = useState<any[]>([]);
+  const [clientGiPolicies, setClientGiPolicies] = useState<any[]>([]);
   const [loadingPolicies, setLoadingPolicies] = useState(false);
   const [bankHistory, setBankHistory] = useState<any[]>([]);
   const [loadingBankHistory, setLoadingBankHistory] = useState(false);
@@ -368,8 +372,30 @@ if (filters.dobFilter.type !== 'none')  {
     setSelectedClient(client);
     setModalOpen(true);
     if (action === 'view') {
+      loadClientOmPolicies(client.id);
+      loadClientGiPolicies(client.id);
       await loadClientPolicies(client.id);
       await loadBankHistory(client.id);
+    }
+  };
+
+  // Old Mutual policies loosely linked to this client (phone + name, or exact name)
+  const loadClientOmPolicies = async (clientId: string) => {
+    try {
+      const response = await omService.getOmPolicies({ clientId });
+      setClientOmPolicies(response.success ? response.data : []);
+    } catch {
+      setClientOmPolicies([]);
+    }
+  };
+
+  // GI & Medical entries linked to this client (ID, phone + name, or exact name)
+  const loadClientGiPolicies = async (clientId: string) => {
+    try {
+      const response = await giService.getGiPolicies({ clientId });
+      setClientGiPolicies(response.success ? response.data : []);
+    } catch {
+      setClientGiPolicies([]);
     }
   };
 
@@ -378,6 +404,8 @@ if (filters.dobFilter.type !== 'none')  {
     setModalAction(null);
     setSelectedClient(null);
     setClientPolicies([]);
+    setClientOmPolicies([]);
+    setClientGiPolicies([]);
     setBankHistory([]);
   };
 
@@ -959,6 +987,63 @@ const agentCode = selectedClient.agent_code && selectedClient.agent_code !== 'N/
                   </div>
                 ))}
               </div>
+            )}
+            {clientOmPolicies.length > 0 && (
+              <>
+                <hr />
+                <h6 className="mt-3 app-modal__heading">
+                  🛡️ Old Mutual Policies ({clientOmPolicies.length})
+                </h6>
+                <p className="text-muted app-modal__tiny mb-2">
+                  Linked by phone number and name — Old Mutual does not provide ID numbers.
+                </p>
+                <div className="app-modal__list">
+                  {clientOmPolicies.map((p: any) => (
+                    <div key={p.id} className="app-modal__list-item">
+                      <div className="app-modal__shrink">
+                        <Link to={`/om-policies?search=${encodeURIComponent(p.contract_id)}`} className="app-modal__link">
+                          {p.contract_id}
+                        </Link>
+                        <span className="text-muted app-modal__tiny ms-2">{p.contract_type || 'N/A'}</span>
+                      </div>
+                      <div>
+                        <span className={`badge ${p.payment_status === 'ACTIVE' ? 'bg-success' : 'bg-secondary'}`}>
+                          {p.status_reason || p.payment_status || 'N/A'}
+                        </span>
+                        <span className="ms-2 app-modal__small app-modal__value--success">
+                          KES {formatCurrency(p.premium)}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+            {clientGiPolicies.length > 0 && (
+              <>
+                <hr />
+                <h6 className="mt-3 app-modal__heading">
+                  ❤️ GI & Medical ({clientGiPolicies.length})
+                </h6>
+                <div className="app-modal__list">
+                  {clientGiPolicies.map((p: any) => (
+                    <div key={p.id} className="app-modal__list-item">
+                      <div className="app-modal__shrink">
+                        <Link to={`/gi-policies?search=${encodeURIComponent(p.client_name)}`} className="app-modal__link">
+                          {p.product || 'N/A'}
+                        </Link>
+                        <span className="text-muted app-modal__tiny ms-2">
+                          {p.insurer || 'N/A'} · {p.business_type === 'RENEWAL' ? 'Renewal' : 'New business'}
+                          {p.period_month ? ` · ${p.period_month}` : ''}
+                        </span>
+                      </div>
+                      <span className="app-modal__small app-modal__value--success">
+                        {p.premium ? `KES ${formatCurrency(p.premium)}` : '—'}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </>
             )}
             {((selectedClient as any).mmf_count || 0) > 0 && (
               <>
