@@ -164,7 +164,7 @@ const SidebarNav = () => {
                 </li>
                 <li className={pathname?.includes("/gi-policies") ? "active" : ""}>
                   <Link to="/gi-policies">
-                    <Heart size={16} /> <span>Renewals & New Business</span>
+                    <Heart size={16} /> <span>Businesses</span>
                   </Link>
                 </li>
                 <li className="menu-title">
