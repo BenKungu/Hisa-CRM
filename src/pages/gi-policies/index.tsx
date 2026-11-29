@@ -4,9 +4,10 @@ import { Table } from 'antd';
 import { itemRender, onShowSizeChange } from '../paginationfunction';
 import SidebarNav from '../sidebar';
 import Header from '../header';
-import { Eye, Search, X, Link2 } from 'react-feather';
+import { Eye, Search, X, Link2, Filter, FileText } from 'react-feather';
 import { giService } from '../../services/gi';
 import { useIsMobile } from '../../hooks/useIsMobile';
+import { saveExcel } from '../../utils/saveExcel';
 
 // ==========================================================================
 // TYPES
@@ -135,6 +136,24 @@ const GiPolicies = () => {
     setFilters(EMPTY_FILTERS);
   };
 
+  const [showFilters, setShowFilters] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+  const activeFilterCount = Object.values(filters).filter(Boolean).length;
+
+  /** Excel of exactly what is shown (search + filters), like the ABSA export. */
+  const handleExport = async () => {
+    if (!hasActiveFilters() || filteredData.length === 0) return;
+    setDownloading(true);
+    try {
+      const blob = await giService.exportGi(filteredData.map((g) => g.id));
+      await saveExcel(blob, `gi_medical_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    } catch {
+      alert('Failed to download.');
+    } finally {
+      setDownloading(false);
+    }
+  };
+
   const loadPolicies = async () => {
     setLoading(true);
     setError('');
@@ -199,6 +218,14 @@ const GiPolicies = () => {
   // ==========================================================================
   // TABLE
   // ==========================================================================
+
+  /** Filter dropdown look, same as the ABSA filter buttons; highlighted when set. */
+  const filterStyle = (active: boolean) => ({
+    fontSize: '12px', backgroundColor: active ? '#fff' : '#f8f9fa',
+    border: `1px solid ${active ? '#0d6efd' : '#d1d5db'}`, borderRadius: '6px',
+    padding: '4px 28px 4px 12px', color: '#333', width: 'auto',
+    fontWeight: active ? 600 : 400,
+  });
 
   const columns = [
     {
@@ -340,7 +367,7 @@ const GiPolicies = () => {
                 {/* ---------- Card header ---------- */}
                 <div className="card-header">
                   <div className="row align-items-center g-2">
-                    <div className="col-12">
+                    <div className="col-12 col-md">
                       <h5 className="card-title mb-0">Renewals & New Business</h5>
                       <div className="d-flex align-items-center flex-wrap gap-3 mt-1">
                         <span>
@@ -360,61 +387,110 @@ const GiPolicies = () => {
                         )}
                       </div>
                     </div>
-                    <div className="col-12">
-                      <div className="d-flex align-items-center flex-wrap gap-2">
-                        <div className="input-group input-group-sm" style={{ width: isMobile ? '100%' : '240px' }}>
+                    <div className="col-12 col-md-auto">
+                      <div className="d-flex align-items-center gap-2 flex-wrap">
+                        {/* Search */}
+                        <div className="input-group input-group-sm" style={{ width: isMobile ? '100%' : '220px' }}>
                           <span className="input-group-text bg-white">
                             <Search size={14} className="text-muted" />
                           </span>
                           <input
                             type="text"
                             className="form-control form-control-sm"
-                            placeholder="Search name, ID, product, phone..."
+                            placeholder="Search..."
                             value={searchTerm}
                             onChange={(e) => setSearchTerm(e.target.value)}
                           />
                         </div>
-                        <select className="form-select form-select-sm w-auto" value={filters.type} onChange={(e) => setFilter('type', e.target.value)}>
-                          <option value="">Renewals & new business</option>
-                          <option value="RENEWAL">Renewals</option>
-                          <option value="NEW_BUSINESS">New business</option>
-                        </select>
-                        <select className="form-select form-select-sm w-auto" value={filters.category} onChange={(e) => setFilter('category', e.target.value)}>
-                          <option value="">All categories</option>
-                          {categoryOptions.map((o) => (
-                            <option key={o.value} value={o.value}>{o.value} ({o.count})</option>
-                          ))}
-                        </select>
-                        <select className="form-select form-select-sm w-auto" value={filters.insurer} onChange={(e) => setFilter('insurer', e.target.value)}>
-                          <option value="">All insurers</option>
-                          {insurerOptions.map((o) => (
-                            <option key={o.value} value={o.value}>{o.value} ({o.count})</option>
-                          ))}
-                        </select>
-                        <select className="form-select form-select-sm w-auto" value={filters.month} onChange={(e) => setFilter('month', e.target.value)}>
-                          <option value="">All months</option>
-                          {monthOptions.map((o) => (
-                            <option key={o.value} value={o.value}>{o.value} ({o.count})</option>
-                          ))}
-                        </select>
-                        <select className="form-select form-select-sm w-auto" value={filters.clientType} onChange={(e) => setFilter('clientType', e.target.value)}>
-                          <option value="">Individuals & corporates</option>
-                          <option value="individual">Individuals</option>
-                          <option value="corporate">Corporates</option>
-                        </select>
-                        <select className="form-select form-select-sm w-auto" value={filters.linked} onChange={(e) => setFilter('linked', e.target.value)}>
-                          <option value="">Linked & not linked</option>
-                          <option value="yes">Linked to client</option>
-                          <option value="no">Not linked</option>
-                        </select>
+                        {/* Filter toggle */}
+                        <button
+                          className="btn btn-sm"
+                          onClick={() => setShowFilters(!showFilters)}
+                          style={{
+                            backgroundColor: showFilters || activeFilterCount > 0 ? '#0d6efd' : '#f1f3f5',
+                            color: showFilters || activeFilterCount > 0 ? '#fff' : '#333',
+                            border: 'none', borderRadius: '4px', padding: '4px 10px', fontSize: '12px'
+                          }}
+                        >
+                          <Filter size={14} className="me-1" />
+                          Filters
+                          {activeFilterCount > 0 && (
+                            <span className="badge bg-white text-dark ms-1" style={{ fontSize: '10px' }}>{activeFilterCount}</span>
+                          )}
+                        </button>
+                        {/* Clear */}
                         {hasActiveFilters() && (
-                          <button className="btn btn-sm btn-outline-danger" onClick={clearFilters}>
+                          <button
+                            className="btn btn-sm btn-outline-danger"
+                            onClick={clearFilters}
+                            style={{ fontSize: '11px', padding: '4px 8px' }}
+                          >
                             <X size={12} className="me-1" /> Clear
                           </button>
                         )}
                       </div>
                     </div>
                   </div>
+
+                  {/* ---------- Filter bar ---------- */}
+                  {showFilters && (
+                    <div className="row mt-2 pt-2" style={{ borderTop: '1px solid #eee' }}>
+                      <div className="col-12">
+                        <div className="d-flex flex-wrap align-items-center gap-2">
+                          <select className="form-select form-select-sm" style={filterStyle(!!filters.type)} value={filters.type} onChange={(e) => setFilter('type', e.target.value)}>
+                            <option value="">Renewals & new business</option>
+                            <option value="RENEWAL">Renewals</option>
+                            <option value="NEW_BUSINESS">New business</option>
+                          </select>
+                          <select className="form-select form-select-sm" style={filterStyle(!!filters.category)} value={filters.category} onChange={(e) => setFilter('category', e.target.value)}>
+                            <option value="">All categories</option>
+                            {categoryOptions.map((o) => (
+                              <option key={o.value} value={o.value}>{o.value} ({o.count})</option>
+                            ))}
+                          </select>
+                          <select className="form-select form-select-sm" style={filterStyle(!!filters.insurer)} value={filters.insurer} onChange={(e) => setFilter('insurer', e.target.value)}>
+                            <option value="">All insurers</option>
+                            {insurerOptions.map((o) => (
+                              <option key={o.value} value={o.value}>{o.value} ({o.count})</option>
+                            ))}
+                          </select>
+                          <select className="form-select form-select-sm" style={filterStyle(!!filters.month)} value={filters.month} onChange={(e) => setFilter('month', e.target.value)}>
+                            <option value="">All months</option>
+                            {monthOptions.map((o) => (
+                              <option key={o.value} value={o.value}>{o.value} ({o.count})</option>
+                            ))}
+                          </select>
+                          <select className="form-select form-select-sm" style={filterStyle(!!filters.clientType)} value={filters.clientType} onChange={(e) => setFilter('clientType', e.target.value)}>
+                            <option value="">Individuals & corporates</option>
+                            <option value="individual">Individuals</option>
+                            <option value="corporate">Corporates</option>
+                          </select>
+                          <select className="form-select form-select-sm" style={filterStyle(!!filters.linked)} value={filters.linked} onChange={(e) => setFilter('linked', e.target.value)}>
+                            <option value="">Linked & not linked</option>
+                            <option value="yes">Linked to client</option>
+                            <option value="no">Not linked</option>
+                          </select>
+                          {/* Export */}
+                          <button
+                            className="btn"
+                            onClick={handleExport}
+                            disabled={!hasActiveFilters() || downloading || filteredData.length === 0}
+                            title={hasActiveFilters() ? `Download the ${filteredData.length} rows shown` : 'Search or filter first'}
+                            style={{
+                              backgroundColor: hasActiveFilters() ? '#2a9d36' : '#6c757d',
+                              color: '#fff', border: 'none', borderRadius: '4px',
+                              padding: '4px 12px', fontSize: '13px', fontWeight: '500',
+                              opacity: hasActiveFilters() ? 1 : 0.6,
+                              cursor: hasActiveFilters() ? 'pointer' : 'not-allowed'
+                            }}
+                          >
+                            <FileText size={14} className="me-1" />
+                            {downloading ? 'Exporting...' : 'Download Excel'}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {/* ---------- Table / cards ---------- */}

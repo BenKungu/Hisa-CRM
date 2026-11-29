@@ -5,9 +5,10 @@ import 'bootstrap/dist/css/bootstrap.css';
 import { itemRender, onShowSizeChange } from '../paginationfunction';
 import SidebarNav from '../sidebar';
 import Header from '../header';
-import { Eye, Search, X, Upload, FileText, Link2 } from 'react-feather';
+import { Eye, Search, X, Upload, FileText, Link2, Filter } from 'react-feather';
 import { omService } from '../../services/om';
 import { useIsMobile } from '../../hooks/useIsMobile';
+import { saveExcel } from '../../utils/saveExcel';
 
 // ==========================================================================
 // TYPES
@@ -237,6 +238,24 @@ const OmPolicies = () => {
     setFilters(EMPTY_FILTERS);
   };
 
+  const [showFilters, setShowFilters] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+  const activeFilterCount = Object.values(filters).filter(Boolean).length;
+
+  /** Excel of exactly what is shown (search + filters), like the ABSA export. */
+  const handleExport = async () => {
+    if (!hasActiveFilters() || filteredData.length === 0) return;
+    setDownloading(true);
+    try {
+      const blob = await omService.exportOm(filteredData.map((p) => p.contract_id));
+      await saveExcel(blob, `om_policies_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    } catch {
+      alert('Failed to download.');
+    } finally {
+      setDownloading(false);
+    }
+  };
+
   // Dropdown options come from the data itself
   const reasonOptions = useMemo(() => optionsFor(data, 'status_reason'), [data]);
   const productOptions = useMemo(() => optionsFor(data, 'contract_type'), [data]);
@@ -314,6 +333,14 @@ const OmPolicies = () => {
   // ==========================================================================
   // TABLE
   // ==========================================================================
+
+  /** Filter dropdown look, same as the ABSA filter buttons; highlighted when set. */
+  const filterStyle = (active: boolean) => ({
+    fontSize: '12px', backgroundColor: active ? '#fff' : '#f8f9fa',
+    border: `1px solid ${active ? '#2a9d36' : '#d1d5db'}`, borderRadius: '6px',
+    padding: '4px 28px 4px 12px', color: '#333', width: 'auto',
+    fontWeight: active ? 600 : 400,
+  });
 
   const columns = [
     {
@@ -497,7 +524,7 @@ const OmPolicies = () => {
                 {/* ---------- Card header ---------- */}
                 <div className="card-header">
                   <div className="row align-items-center g-2">
-                    <div className="col-12 col-lg">
+                    <div className="col-12 col-md">
                       <h5 className="card-title mb-0">All Old Mutual Policies</h5>
                       <div className="d-flex align-items-center flex-wrap gap-3 mt-1">
                         <span>
@@ -514,73 +541,122 @@ const OmPolicies = () => {
                         )}
                       </div>
                     </div>
-                    <div className="col-12 col-lg-auto">
-                      <div className="d-flex align-items-center flex-wrap gap-2">
-                        <div className="input-group input-group-sm" style={{ width: isMobile ? '100%' : '240px' }}>
+                    <div className="col-12 col-md-auto">
+                      <div className="d-flex align-items-center gap-2 flex-wrap">
+                        {/* Search */}
+                        <div className="input-group input-group-sm" style={{ width: isMobile ? '100%' : '220px' }}>
                           <span className="input-group-text bg-white">
                             <Search size={14} className="text-muted" />
                           </span>
                           <input
                             type="text"
                             className="form-control form-control-sm"
-                            placeholder="Search contract, name, phone..."
+                            placeholder="Search..."
                             value={searchTerm}
                             onChange={(e) => setSearchTerm(e.target.value)}
                           />
                         </div>
-                        <select className="form-select form-select-sm w-auto" value={filters.reason} onChange={(e) => setFilter('reason', e.target.value)}>
-                          <option value="">All statuses</option>
-                          {reasonOptions.map((o) => (
-                            <option key={o.value} value={o.value}>{o.value} ({o.count})</option>
-                          ))}
-                        </select>
-                        <select className="form-select form-select-sm w-auto" value={filters.product} onChange={(e) => setFilter('product', e.target.value)}>
-                          <option value="">All products</option>
-                          {productOptions.map((o) => (
-                            <option key={o.value} value={o.value}>{o.value} ({o.count})</option>
-                          ))}
-                        </select>
-                        <select className="form-select form-select-sm w-auto" value={filters.frequency} onChange={(e) => setFilter('frequency', e.target.value)}>
-                          <option value="">All frequencies</option>
-                          {frequencyOptions.map((o) => (
-                            <option key={o.value} value={o.value}>{o.value} ({o.count})</option>
-                          ))}
-                        </select>
-                        <select className="form-select form-select-sm w-auto" value={filters.method} onChange={(e) => setFilter('method', e.target.value)}>
-                          <option value="">All payment methods</option>
-                          {methodOptions.map((o) => (
-                            <option key={o.value} value={o.value}>{o.value} ({o.count})</option>
-                          ))}
-                        </select>
-                        <select className="form-select form-select-sm w-auto" value={filters.agent} onChange={(e) => setFilter('agent', e.target.value)}>
-                          <option value="">All agents</option>
-                          {agentOptions.map((o) => (
-                            <option key={o.value} value={o.value}>{o.value} ({o.count})</option>
-                          ))}
-                        </select>
-                        <select className="form-select form-select-sm w-auto" value={filters.linked} onChange={(e) => setFilter('linked', e.target.value)}>
-                          <option value="">Linked & not linked</option>
-                          <option value="yes">Linked to client</option>
-                          <option value="no">Not linked</option>
-                        </select>
-                        <div className="form-check form-check-inline mb-0 ms-1">
-                          <input
-                            id="om-arrears"
-                            type="checkbox"
-                            className="form-check-input"
-                            checked={filters.arrears}
-                            onChange={(e) => setFilter('arrears', e.target.checked)}
-                          />
-                          <label className="form-check-label small" htmlFor="om-arrears">In arrears</label>
-                        </div>
+                        {/* Filter toggle */}
+                        <button
+                          className="btn btn-sm"
+                          onClick={() => setShowFilters(!showFilters)}
+                          style={{
+                            backgroundColor: showFilters || activeFilterCount > 0 ? '#2a9d36' : '#f1f3f5',
+                            color: showFilters || activeFilterCount > 0 ? '#fff' : '#333',
+                            border: 'none', borderRadius: '4px', padding: '4px 10px', fontSize: '12px'
+                          }}
+                        >
+                          <Filter size={14} className="me-1" />
+                          Filters
+                          {activeFilterCount > 0 && (
+                            <span className="badge bg-white text-dark ms-1" style={{ fontSize: '10px' }}>{activeFilterCount}</span>
+                          )}
+                        </button>
+                        {/* Clear */}
                         {hasActiveFilters() && (
-                          <button className="btn btn-sm btn-outline-danger" onClick={clearFilters}>
+                          <button
+                            className="btn btn-sm btn-outline-danger"
+                            onClick={clearFilters}
+                            style={{ fontSize: '11px', padding: '4px 8px' }}
+                          >
                             <X size={12} className="me-1" /> Clear
                           </button>
                         )}
                       </div>
                     </div>
                   </div>
+
+                  {/* ---------- Filter bar ---------- */}
+                  {showFilters && (
+                    <div className="row mt-2 pt-2" style={{ borderTop: '1px solid #eee' }}>
+                      <div className="col-12">
+                        <div className="d-flex flex-wrap align-items-center gap-2">
+                          <select className="form-select form-select-sm" style={filterStyle(!!filters.reason)} value={filters.reason} onChange={(e) => setFilter('reason', e.target.value)}>
+                            <option value="">All statuses</option>
+                            {reasonOptions.map((o) => (
+                              <option key={o.value} value={o.value}>{o.value} ({o.count})</option>
+                            ))}
+                          </select>
+                          <select className="form-select form-select-sm" style={filterStyle(!!filters.product)} value={filters.product} onChange={(e) => setFilter('product', e.target.value)}>
+                            <option value="">All products</option>
+                            {productOptions.map((o) => (
+                              <option key={o.value} value={o.value}>{o.value} ({o.count})</option>
+                            ))}
+                          </select>
+                          <select className="form-select form-select-sm" style={filterStyle(!!filters.frequency)} value={filters.frequency} onChange={(e) => setFilter('frequency', e.target.value)}>
+                            <option value="">All frequencies</option>
+                            {frequencyOptions.map((o) => (
+                              <option key={o.value} value={o.value}>{o.value} ({o.count})</option>
+                            ))}
+                          </select>
+                          <select className="form-select form-select-sm" style={filterStyle(!!filters.method)} value={filters.method} onChange={(e) => setFilter('method', e.target.value)}>
+                            <option value="">All payment methods</option>
+                            {methodOptions.map((o) => (
+                              <option key={o.value} value={o.value}>{o.value} ({o.count})</option>
+                            ))}
+                          </select>
+                          <select className="form-select form-select-sm" style={filterStyle(!!filters.agent)} value={filters.agent} onChange={(e) => setFilter('agent', e.target.value)}>
+                            <option value="">All agents</option>
+                            {agentOptions.map((o) => (
+                              <option key={o.value} value={o.value}>{o.value} ({o.count})</option>
+                            ))}
+                          </select>
+                          <select className="form-select form-select-sm" style={filterStyle(!!filters.linked)} value={filters.linked} onChange={(e) => setFilter('linked', e.target.value)}>
+                            <option value="">Linked & not linked</option>
+                            <option value="yes">Linked to client</option>
+                            <option value="no">Not linked</option>
+                          </select>
+                          <div className="form-check form-check-inline mb-0 ms-1">
+                            <input
+                              id="om-arrears"
+                              type="checkbox"
+                              className="form-check-input"
+                              checked={filters.arrears}
+                              onChange={(e) => setFilter('arrears', e.target.checked)}
+                            />
+                            <label className="form-check-label small" htmlFor="om-arrears">In arrears</label>
+                          </div>
+                          {/* Export */}
+                          <button
+                            className="btn"
+                            onClick={handleExport}
+                            disabled={!hasActiveFilters() || downloading || filteredData.length === 0}
+                            title={hasActiveFilters() ? `Download the ${filteredData.length} rows shown` : 'Search or filter first'}
+                            style={{
+                              backgroundColor: hasActiveFilters() ? '#2a9d36' : '#6c757d',
+                              color: '#fff', border: 'none', borderRadius: '4px',
+                              padding: '4px 12px', fontSize: '13px', fontWeight: '500',
+                              opacity: hasActiveFilters() ? 1 : 0.6,
+                              cursor: hasActiveFilters() ? 'pointer' : 'not-allowed'
+                            }}
+                          >
+                            <FileText size={14} className="me-1" />
+                            {downloading ? 'Exporting...' : 'Download Excel'}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {/* ---------- Table / cards ---------- */}

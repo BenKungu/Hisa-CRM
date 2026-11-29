@@ -28,4 +28,14 @@ export const giService = {
       throw error.response?.data || { error: 'Failed to get GI & Medical entry' };
     }
   },
+
+  // Excel of the rows currently shown on the page
+  exportGi: async (ids: string[]): Promise<Blob> => {
+    try {
+      const response = await apiClient.post('/gi/export', { ids }, { responseType: 'blob' });
+      return response.data;
+    } catch (error: any) {
+      throw error.response?.data || { error: 'Failed to export GI & Medical entries' };
+    }
+  },
 };

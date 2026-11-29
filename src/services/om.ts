@@ -41,4 +41,14 @@ export const omService = {
       throw error.response?.data || { error: 'Failed to import Old Mutual report' };
     }
   },
+
+  // Excel of the rows currently shown on the page
+  exportOm: async (contractIds: string[]): Promise<Blob> => {
+    try {
+      const response = await apiClient.post('/om/export', { contractIds }, { responseType: 'blob' });
+      return response.data;
+    } catch (error: any) {
+      throw error.response?.data || { error: 'Failed to export Old Mutual policies' };
+    }
+  },
 };
