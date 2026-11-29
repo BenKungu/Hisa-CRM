@@ -16,6 +16,7 @@ import {
   RefreshCw,
   Box,
   DollarSign, 
+  Umbrella,
   Anchor,
   Shield,
 
@@ -197,7 +198,7 @@ const SidebarNav = () => {
                 </li>
                 <li className={pathname?.includes("/gi-policies") ? "active" : ""}>
                   <Link to="/gi-policies">
-                    <DollarSign size={16} /> <span>Businesses</span>
+                    <Umbrella size={16} /> <span>Businesses</span>
                   </Link>
                 </li>
                 <li className="menu-title">
