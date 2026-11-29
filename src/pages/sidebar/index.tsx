@@ -145,7 +145,7 @@ const SidebarNav = () => {
                 </li>
                 <li className={pathname?.includes("/om-policies") ? "active" : ""}>
                   <Link to="/om-policies">
-                    <Shield size={16} /> <span>Policies</span>
+                    <Shield size={16} /> <span>Contracts</span>
                   </Link>
                 </li>
                 <li className={pathname?.includes("mmf") ? "active" : ""}>

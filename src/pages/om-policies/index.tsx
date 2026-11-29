@@ -102,8 +102,63 @@ const formatDate = (value: string | null) => {
   return isNaN(d.getTime()) ? '—' : d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
 };
 
-const statusBadgeClass = (status: string | null) =>
-  status === 'ACTIVE' ? 'status-badge status-badge--finalised' : 'status-badge status-badge--surrendered';
+/** Title-case an OM code: "CANCELLED(NOT-TAKEN-UP)" -> "Cancelled (Not Taken Up)". */
+const prettyLabel = (text: string | null) =>
+  (text || '')
+    .toLowerCase()
+    .replace(/[-_]+/g, ' ')
+    .replace(/\(/g, ' (')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/(^|[\s(])\S/g, (c) => c.toUpperCase());
+
+/** Status badge colours, same palette and icons as the ABSA policies page. */
+const omStatusStyle = (reason: string | null, status: string | null) => {
+  const r = (reason || status || '').toUpperCase();
+  if (!r) return { bg: '#6c757d', icon: '' };
+  if (r.includes('PENDING')) return { bg: '#94a3b8', icon: '?' };          // Light slate — awaiting
+  if (r.startsWith('CANCELLED')) return { bg: '#c70e2a', icon: '✕' };     // Red — terminated
+  if (r.includes('LAPSED') || r.includes('NEGATIVE') || r.includes('LOAN'))
+    return { bg: '#d97706', icon: '⚠' };                                   // Amber — at risk
+  if (r === 'ENCASHED') return { bg: '#6f42c1', icon: '↩' };              // Purple — client exited
+  if (r === 'PAID-UP') return { bg: '#0284c7', icon: '✓' };               // Blue — settled
+  if (r === 'ACTIVE') return { bg: '#2a9d36', icon: '●' };                // Green — in force
+  return { bg: '#475569', icon: '⊘' };                                    // Dark slate — expired, death, declined
+};
+
+/** One badge: the status reason (falls back to payment status). */
+const OmStatusBadge = ({ policy }: { policy: Pick<OmPolicy, 'payment_status' | 'status_reason'> }) => {
+  const style = omStatusStyle(policy.status_reason, policy.payment_status);
+  const label = prettyLabel(policy.status_reason || policy.payment_status) || '—';
+  return (
+    <span
+      className="status-badge"
+      style={{ backgroundColor: style.bg }}
+      title={`Payment status: ${policy.payment_status || '—'}${policy.status_reason ? ` · Reason: ${policy.status_reason}` : ''}`}
+    >
+      {style.icon} {label}
+    </span>
+  );
+};
+
+/** Frequency chip colour, same as the ABSA policies page. */
+const frequencyColor = (freq: string) => {
+  const f = freq.toLowerCase();
+  if (f.includes('month')) return '#0d6efd';
+  if (f.includes('year') || f.includes('annual')) return '#2a9d36';
+  if (f.includes('quarter')) return '#fd7e14';
+  if (f.includes('half') || f.includes('semi')) return '#6f42c1';
+  return '#6c757d';
+};
+
+const getInitials = (name: string) => {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'U';
+  if (parts.length === 1) return parts[0].charAt(0).toUpperCase();
+  return (parts[0].charAt(0) + parts[parts.length - 1].charAt(0)).toUpperCase();
+};
+
+const getAvatarColor = (name: string) => ['#2c3e8f', '#6f42c1'][(name?.length || 0) % 2];
 
 const linkedClientName = (p: OmPolicy) => p.client?.full_name || p.client?.client_name || '';
 
@@ -265,15 +320,10 @@ const OmPolicies = () => {
       title: 'Contract ID',
       dataIndex: 'contract_id',
       width: 150,
-      render: (text: string, record: OmPolicy) => (
-        <span className="cell-inline">
-          <span className="fw-semibold" style={{ color: OM_GREEN }}>
-            <FileText size={12} className="me-1" />
-            {text}
-          </span>
-          <button className="btn btn-sm btn-link p-0 text-muted" onClick={() => openView(record)} title="View">
-            <Eye size={14} />
-          </button>
+      render: (text: string) => (
+        <span className="cell-reference">
+          <FileText size={12} />
+          {text}
         </span>
       ),
       sorter: (a: OmPolicy, b: OmPolicy) => a.contract_id.localeCompare(b.contract_id),
@@ -282,19 +332,32 @@ const OmPolicies = () => {
       title: 'Client',
       dataIndex: 'client_name',
       width: 240,
-      render: (text: string | null, record: OmPolicy) => (
-        <div className="cell-stack">
-          <span className="cell-text-primary fw-medium">{text || <span className="text-muted">No name</span>}</span>
-          {record.client_id ? (
-            <span className="cell-text-muted text-success">
-              <Link2 size={11} className="me-1" />
-              Linked: {linkedClientName(record)}
-            </span>
-          ) : (
-            <span className="cell-text-muted">Not linked</span>
-          )}
-        </div>
-      ),
+      render: (text: string | null, record: OmPolicy) => {
+        const name = text || 'No name';
+        return (
+          <div className="d-flex align-items-center justify-content-between w-100">
+            <div className="cell-client">
+              <span className="cell-avatar" style={{ backgroundColor: getAvatarColor(name) }}>
+                {getInitials(name)}
+              </span>
+              <span className="cell-client-name">{name}</span>
+              {record.client_id && (
+                <span className="text-success d-inline-flex" title={`Linked to CRM client: ${linkedClientName(record)}`}>
+                  <Link2 size={12} />
+                </span>
+              )}
+            </div>
+            <button
+              className="btn btn-sm btn-link p-1 text-muted"
+              onClick={() => openView(record)}
+              title="Quick View"
+              style={{ textDecoration: 'none' }}
+            >
+              <Eye size={16} />
+            </button>
+          </div>
+        );
+      },
       sorter: (a: OmPolicy, b: OmPolicy) => (a.client_name || '').localeCompare(b.client_name || ''),
     },
     {
@@ -308,7 +371,15 @@ const OmPolicies = () => {
       title: 'Frequency',
       dataIndex: 'premium_frequency',
       width: 110,
-      render: (text: string | null) => (text ? <span className="chip chip--gray">{text}</span> : '—'),
+      render: (text: string | null) => {
+        if (!text) return <span className="cell-text-muted">—</span>;
+        const color = frequencyColor(text);
+        return (
+          <span className="chip" style={{ color, backgroundColor: color + '15' }}>
+            {prettyLabel(text)}
+          </span>
+        );
+      },
     },
     {
       title: 'Payment',
@@ -327,16 +398,10 @@ const OmPolicies = () => {
     {
       title: 'Status',
       dataIndex: 'payment_status',
-      width: 200,
-      render: (text: string | null, record: OmPolicy) => (
-        <div className="cell-stack">
-          <span className={statusBadgeClass(text)}>{text || '—'}</span>
-          {record.status_reason && record.status_reason !== text && (
-            <span className="cell-text-muted">{record.status_reason}</span>
-          )}
-        </div>
-      ),
-      sorter: (a: OmPolicy, b: OmPolicy) => (a.payment_status || '').localeCompare(b.payment_status || ''),
+      width: 170,
+      render: (_: string | null, record: OmPolicy) => <OmStatusBadge policy={record} />,
+      sorter: (a: OmPolicy, b: OmPolicy) =>
+        (a.status_reason || a.payment_status || '').localeCompare(b.status_reason || b.payment_status || ''),
     },
     {
       title: 'Arrears',
@@ -532,7 +597,7 @@ const OmPolicies = () => {
                               {p.contract_id}
                             </span>
                             <div className="d-flex align-items-center gap-2">
-                              <span className={statusBadgeClass(p.payment_status)}>{p.payment_status || '—'}</span>
+                              <OmStatusBadge policy={p} />
                               <button
                                 className="btn btn-sm btn-link p-0 text-muted"
                                 onClick={(e) => { e.stopPropagation(); openView(p); }}
@@ -625,8 +690,8 @@ const OmPolicies = () => {
                       <div className="app-modal__hero-meta">Old Mutual · Source: {selected.source_file || '—'}</div>
                     </div>
                     <div className="col-12 col-sm-5 text-sm-end mt-2 mt-sm-0">
-                      <span className={statusBadgeClass(selected.payment_status)}>{selected.payment_status || '—'}</span>
-                      {selected.status_reason && <div className="app-modal__small text-muted mt-1">{selected.status_reason}</div>}
+                      <OmStatusBadge policy={selected} />
+                      <div className="app-modal__small text-muted mt-1">Payment status: {selected.payment_status || '—'}</div>
                     </div>
                   </div>
                 </div>

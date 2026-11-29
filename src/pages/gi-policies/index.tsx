@@ -82,6 +82,15 @@ const typeLabel = (t: string) => (t === 'RENEWAL' ? 'Renewal' : 'New business');
 
 const displayName = (p: GiPolicy) => `${p.title ? p.title + ' ' : ''}${p.client_name}`;
 
+const getInitials = (name: string) => {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'U';
+  if (parts.length === 1) return parts[0].charAt(0).toUpperCase();
+  return (parts[0].charAt(0) + parts[parts.length - 1].charAt(0)).toUpperCase();
+};
+
+const getAvatarColor = (name: string) => ['#2c3e8f', '#6f42c1'][(name?.length || 0) % 2];
+
 const linkedClientName = (p: GiPolicy) => p.client?.full_name || p.client?.client_name || '';
 
 const matchLabel = (matchedBy: string | null) =>
@@ -196,27 +205,33 @@ const GiPolicies = () => {
       title: 'Client',
       dataIndex: 'client_name',
       width: 280,
-      render: (_: string, record: GiPolicy) => (
-        <div className="d-flex align-items-start justify-content-between gap-2">
-          <div className="cell-stack">
-            <span className="cell-text-primary fw-medium">
-              {displayName(record)}
-              {record.is_corporate && <span className="chip chip--gray ms-2">Corporate</span>}
-            </span>
-            {record.client_id ? (
-              <span className="cell-text-muted text-success">
-                <Link2 size={11} className="me-1" />
-                Linked: {linkedClientName(record)}
+      render: (_: string, record: GiPolicy) => {
+        const name = displayName(record);
+        return (
+          <div className="d-flex align-items-center justify-content-between w-100">
+            <div className="cell-client">
+              <span className="cell-avatar" style={{ backgroundColor: getAvatarColor(record.client_name) }}>
+                {getInitials(record.client_name)}
               </span>
-            ) : (
-              <span className="cell-text-muted">Not linked</span>
-            )}
+              <span className="cell-client-name">{name}</span>
+              {record.is_corporate && <span className="chip chip--gray">Corporate</span>}
+              {record.client_id && (
+                <span className="text-success d-inline-flex" title={`Linked to CRM client: ${linkedClientName(record)}`}>
+                  <Link2 size={12} />
+                </span>
+              )}
+            </div>
+            <button
+              className="btn btn-sm btn-link p-1 text-muted"
+              onClick={() => setSelected(record)}
+              title="Quick View"
+              style={{ textDecoration: 'none' }}
+            >
+              <Eye size={16} />
+            </button>
           </div>
-          <button className="btn btn-sm btn-link p-0 text-muted" onClick={() => setSelected(record)} title="View">
-            <Eye size={14} />
-          </button>
-        </div>
-      ),
+        );
+      },
       sorter: (a: GiPolicy, b: GiPolicy) => a.client_name.localeCompare(b.client_name),
     },
     {
