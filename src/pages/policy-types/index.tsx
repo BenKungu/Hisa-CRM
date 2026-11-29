@@ -8,17 +8,66 @@ import { Link } from "react-router-dom";
 import Header from "../header";
 import { Search, FileText, CheckCircle, XCircle, Eye} from 'react-feather';
 import { policyService } from '../../services/policy';
+import { omService } from '../../services/om';
+import { giService } from '../../services/gi';
+import { mmfService } from '../../services/mmf';
+import { all_routes } from '../../routes/all_routes';
 import { useIsMobile } from '../../hooks/useIsMobile';
 
-interface PolicyType {
-  product_type: string;
-  count: number;
-  total_premium: number;
-  finalised_count: number;
-  active_count: number;
-  cancelled_count: number;
-  policies: any[];
+type Provider = 'ABSA' | 'Old Mutual' | 'GI & Medical' | 'MMF';
+
+/** One entry shown in the details modal, whatever the source. */
+interface ProductItem {
+  ref: string;
+  name: string;
+  status: string;
+  tone: 'success' | 'warning' | 'danger' | 'secondary';
+  premium: number | null;
 }
+
+interface PolicyType {
+  key: string;
+  product_type: string;
+  provider: Provider;
+  count: number;
+  total_premium: number | null;   // null = not applicable (MMF)
+  finalised_count: number | null; // null = not applicable for this provider
+  active_count: number | null;
+  cancelled_count: number | null;
+  insurers?: string;              // GI: insurers breakdown
+  link?: string;                  // page holding the full list
+  policies: ProductItem[];
+}
+
+const PROVIDER_STYLE: Record<Provider, { color: string; bg: string }> = {
+  'ABSA':         { color: '#c70e2a', bg: '#fdf0f2' },
+  'Old Mutual':   { color: '#2a9d36', bg: '#eaf7ed' },
+  'GI & Medical': { color: '#0d6efd', bg: '#dbeafe' },
+  'MMF':          { color: '#6f42c1', bg: '#f0e9fb' },
+};
+
+const PROVIDERS: Provider[] = ['ABSA', 'Old Mutual', 'GI & Medical', 'MMF'];
+
+/** OM premium is per instalment; annualise it so totals compare with ABSA's annualised premium. */
+const annualise = (premium: any, frequency: string | null) => {
+  const n = Number(premium) || 0;
+  const f = (frequency || '').toUpperCase();
+  if (f.includes('MONTH')) return n * 12;
+  if (f.includes('QUARTER')) return n * 4;
+  if (f.includes('HALF')) return n * 2;
+  return n; // YEARLY, SINGLE, unknown
+};
+
+/** "ENDOWMENT PLAN" -> "Endowment Plan" */
+const titleCase = (t: string) => t.toLowerCase().replace(/(^|[\s(\-/])\S/g, (c) => c.toUpperCase());
+
+const GI_CATEGORY_LABEL: Record<string, string> = {
+  'Medical': 'Medical Insurance',
+  'Motor': 'Motor Insurance',
+  'Travel': 'Travel Insurance',
+  'Domestic & Property': 'Domestic & Property Insurance',
+  'Other': 'Other General Insurance',
+};
 
 // Map product types to icons and colors
 const productTypeConfig: { [key: string]: { icon: string; color: string; image: string } } = {
@@ -62,6 +111,12 @@ const productTypeConfig: { [key: string]: { icon: string; color: string; image: 
     color: '#20c997',
     image: 'travel'
   },
+  'Money Market Fund': { icon: '📈', color: '#6f42c1', image: 'mmf' },
+  'Medical Insurance': { icon: '🏥', color: '#17a2b8', image: 'health' },
+  'Motor Insurance': { icon: '🚗', color: '#fd7e14', image: 'motor' },
+  'Travel Insurance': { icon: '✈️', color: '#20c997', image: 'travel' },
+  'Domestic & Property Insurance': { icon: '🏠', color: '#6f42c1', image: 'home' },
+  'Other General Insurance': { icon: '🛡️', color: '#475569', image: 'default' },
 };
 
 // Default config for unknown types
@@ -77,6 +132,7 @@ const AdminPolicyTypes = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
+  const [providerFilter, setProviderFilter] = useState<'' | Provider>('');
 
   // Modal state
   const [modalOpen, setModalOpen] = useState(false);
@@ -91,9 +147,29 @@ const AdminPolicyTypes = () => {
     return num.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 });
   };
 
-  const getProductTypeConfig = (type: string) => {
-    return productTypeConfig[type] || defaultConfig;
+  const getProductTypeConfig = (type: string, provider?: Provider) => {
+    if (productTypeConfig[type]) return productTypeConfig[type];
+    const t = (type || '').toUpperCase();
+    if (provider === 'Old Mutual') {
+      if (/EDUC|SCHOOL|FUTURE/.test(t)) return productTypeConfig['Education Policy'];
+      if (/ENDOW|SAVING|INVEST/.test(t)) return productTypeConfig['Endowment Policy'];
+      if (/LIFE|FUNERAL|LAST|PROTECT/.test(t)) return productTypeConfig['Life Policy'];
+      return { ...defaultConfig, color: '#2a9d36' };
+    }
+    return defaultConfig;
   };
+
+  const ProviderChip = ({ provider }: { provider: Provider }) => (
+    <span
+      className="chip"
+      style={{ color: PROVIDER_STYLE[provider].color, backgroundColor: PROVIDER_STYLE[provider].bg }}
+    >
+      {provider}
+    </span>
+  );
+
+  /** Count cell: shows "—" where the measure doesn't apply to the provider. */
+  const naCell = <span style={{ color: '#bbb' }}>—</span>;
 
   // ============ HANDLERS ============
 
@@ -101,50 +177,126 @@ const AdminPolicyTypes = () => {
     setLoading(true);
     setError('');
     try {
-      const response = await policyService.getPolicies();
-      if (response.success) {
-        const policies = response.data;
-        
-        // Group by product_type
-        const typeMap = new Map<string, PolicyType>();
-        
-        policies.forEach((policy: any) => {
-          const type = policy.product_type || 'Uncategorized';
-          
-          if (!typeMap.has(type)) {
-            typeMap.set(type, {
-              product_type: type,
-              count: 0,
-              total_premium: 0,
-              finalised_count: 0,
-              active_count: 0,
-              cancelled_count: 0,
-              policies: []
+      // ABSA is the core list; the other sources are added when they load.
+      const [absaRes, omRes, giRes, mmfRes] = await Promise.all([
+        policyService.getPolicies(),
+        omService.getOmPolicies().catch(() => null),
+        giService.getGiPolicies().catch(() => null),
+        mmfService.getMmfStats().catch(() => null),
+      ]);
+      if (!absaRes?.success) {
+        setError('Failed to load policy types');
+        return;
+      }
+
+      const rows: PolicyType[] = [];
+
+      // ---- ABSA: group by product_type ----
+      const absaMap = new Map<string, PolicyType>();
+      absaRes.data.forEach((policy: any) => {
+        const type = policy.product_type || 'Uncategorized';
+        if (!absaMap.has(type)) {
+          absaMap.set(type, {
+            key: `absa:${type}`, product_type: type, provider: 'ABSA', count: 0, total_premium: 0,
+            finalised_count: 0, active_count: 0, cancelled_count: 0,
+            link: all_routes.adminAppointmentList, policies: [],
+          });
+        }
+        const entry = absaMap.get(type)!;
+        const status = (policy.policy_status || '').toLowerCase();
+        entry.count++;
+        entry.total_premium! += Number(policy.annualised_premium) || 0;
+        entry.policies.push({
+          ref: policy.policy_number || '—',
+          name: policy.client_name || 'N/A',
+          status: policy.policy_status || 'N/A',
+          tone: status.includes('unfinalised') ? 'warning'
+            : status.includes('finalised') ? 'success'
+            : status.includes('cancelled') ? 'danger' : 'secondary',
+          premium: Number(policy.annualised_premium) || 0,
+        });
+        if (status.includes('finalised')) entry.finalised_count!++;
+        else if (status.includes('active')) entry.active_count!++;
+        else if (status.includes('cancelled')) entry.cancelled_count!++;
+      });
+      rows.push(...absaMap.values());
+
+      // ---- Old Mutual: group by contract type (product) ----
+      if (omRes?.success) {
+        const omMap = new Map<string, PolicyType>();
+        omRes.data.forEach((p: any) => {
+          const raw = (p.contract_type || 'Uncategorized').trim();
+          const type = titleCase(raw);
+          if (!omMap.has(type)) {
+            omMap.set(type, {
+              key: `om:${type}`, product_type: type, provider: 'Old Mutual', count: 0, total_premium: 0,
+              finalised_count: null, active_count: 0, cancelled_count: 0,
+              link: all_routes.omPolicies, policies: [],
             });
           }
-          
-          const entry = typeMap.get(type)!;
+          const entry = omMap.get(type)!;
+          const active = p.payment_status === 'ACTIVE';
+          const cancelled = (p.status_reason || '').toUpperCase().startsWith('CANCELLED');
           entry.count++;
-          entry.total_premium += Number(policy.annualised_premium) || 0;
-          entry.policies.push(policy);
-          
-          if (policy.policy_status?.toLowerCase().includes('finalised')) {
-            entry.finalised_count++;
-          } else if (policy.policy_status?.toLowerCase().includes('active')) {
-            entry.active_count++;
-          } else if (policy.policy_status?.toLowerCase().includes('cancelled')) {
-            entry.cancelled_count++;
-          }
+          entry.total_premium! += annualise(p.premium, p.premium_frequency);
+          if (active) entry.active_count!++;
+          if (cancelled) entry.cancelled_count!++;
+          entry.policies.push({
+            ref: p.contract_id,
+            name: p.client_name || 'N/A',
+            status: titleCase((p.status_reason || p.payment_status || 'N/A').replace(/-/g, ' ')),
+            tone: active ? 'success' : cancelled ? 'danger' : 'secondary',
+            premium: Number(p.premium) || 0,
+          });
         });
-        
-        // Convert to array and sort by count
-        const sortedTypes = Array.from(typeMap.values())
-          .sort((a, b) => b.count - a.count);
-        
-        setData(sortedTypes);
-      } else {
-        setError('Failed to load policy types');
+        rows.push(...omMap.values());
       }
+
+      // ---- GI & Medical: group by category (product names in the sheet are free text) ----
+      if (giRes?.success) {
+        const giMap = new Map<string, PolicyType & { _insurers: Map<string, number> }>();
+        giRes.data.forEach((g: any) => {
+          const type = GI_CATEGORY_LABEL[g.category] || 'Other General Insurance';
+          if (!giMap.has(type)) {
+            giMap.set(type, {
+              key: `gi:${type}`, product_type: type, provider: 'GI & Medical', count: 0, total_premium: 0,
+              finalised_count: null, active_count: null, cancelled_count: null,
+              link: all_routes.giPolicies, policies: [], _insurers: new Map(),
+            });
+          }
+          const entry = giMap.get(type)!;
+          entry.count++;
+          entry.total_premium! += Number(g.premium) || 0;
+          const insurer = g.insurer ? titleCase(g.insurer) : 'Unknown';
+          entry._insurers.set(insurer, (entry._insurers.get(insurer) || 0) + 1);
+          entry.policies.push({
+            ref: g.product ? titleCase(g.product) : '—',
+            name: `${g.title ? g.title + ' ' : ''}${g.client_name}`,
+            status: g.business_type === 'RENEWAL' ? 'Renewal' : 'New business',
+            tone: g.business_type === 'RENEWAL' ? 'secondary' : 'success',
+            premium: g.premium !== null && g.premium !== undefined ? Number(g.premium) : null,
+          });
+        });
+        giMap.forEach(({ _insurers, ...entry }) => {
+          entry.insurers = [..._insurers].sort((a, b) => b[1] - a[1]).map(([n, c]) => `${n} ${c}`).join(' · ');
+          rows.push(entry);
+        });
+      }
+
+      // ---- MMF: one product, counted in accounts ----
+      if (mmfRes?.success) {
+        rows.push({
+          key: 'mmf', product_type: 'Money Market Fund', provider: 'MMF',
+          count: Number(mmfRes.data.accounts) || 0, total_premium: null,
+          finalised_count: null, active_count: null, cancelled_count: null,
+          link: all_routes.adminMmf, policies: [],
+        });
+      }
+
+      // ABSA first (as before), then the other providers; each by size.
+      rows.sort((a, b) =>
+        PROVIDERS.indexOf(a.provider) - PROVIDERS.indexOf(b.provider) || b.count - a.count);
+      setData(rows);
     } catch (err: any) {
       setError(err.error || 'Failed to load policy types');
       console.error('Error loading policy types:', err);
@@ -169,7 +321,7 @@ const AdminPolicyTypes = () => {
 
   // ===== FILTERED DATA =====
   const getFilteredData = () => {
-    let filtered = data;
+    let filtered = providerFilter ? data.filter((d) => d.provider === providerFilter) : data;
 
     if (searchTerm) {
       const tokens = searchTerm
@@ -180,7 +332,7 @@ const AdminPolicyTypes = () => {
 
       filtered = filtered.filter((item) =>
         tokens.every((token) =>
-          item.product_type?.toLowerCase().includes(token)
+          `${item.product_type} ${item.provider}`.toLowerCase().includes(token)
         )
       );
     }
@@ -207,7 +359,7 @@ const AdminPolicyTypes = () => {
       dataIndex: "product_type",
       width: 300, 
       render: (text: string, record: PolicyType) => {
-        const config = getProductTypeConfig(text);
+        const config = getProductTypeConfig(text, record.provider);
         return (
           <div className="d-flex align-items-center justify-content-between w-100 pe-2">
             <div className="d-flex align-items-center">
@@ -227,7 +379,10 @@ const AdminPolicyTypes = () => {
               >
                 {config.icon}
               </span>
-              <span style={{ fontWeight: '500', fontSize: '14px' }}>{text || 'Uncategorized'}</span>
+              <div className="d-flex flex-column align-items-start gap-1">
+                <span style={{ fontWeight: '500', fontSize: '14px' }}>{text || 'Uncategorized'}</span>
+                <ProviderChip provider={record.provider} />
+              </div>
             </div>
             
             <button
@@ -244,7 +399,7 @@ const AdminPolicyTypes = () => {
       sorter: (a: any, b: any) => (a.product_type || '').localeCompare(b.product_type || ''),
     },
     {
-      title: "Policies",
+      title: "Policies / Accounts",
       dataIndex: "count",
       width: 100,
       align: 'center' as const,
@@ -268,7 +423,7 @@ const AdminPolicyTypes = () => {
       dataIndex: "total_premium",
       width: 150,
       align: 'right' as const,
-      render: (value: number) => (
+      render: (value: number | null) => value === null ? naCell : (
         <span style={{ fontWeight: '600', color: '#2a9d36', fontSize: '14px' }}>
           KES {formatCurrency(value)}
         </span>
@@ -280,7 +435,7 @@ const AdminPolicyTypes = () => {
       dataIndex: "finalised_count",
       width: 100,
       align: 'center' as const,
-      render: (count: number) => (
+      render: (count: number | null) => count === null ? naCell : (
         <span style={{ 
           fontWeight: '500', 
           fontSize: '13px',
@@ -301,7 +456,7 @@ const AdminPolicyTypes = () => {
       dataIndex: "active_count",
       width: 100,
       align: 'center' as const,
-      render: (count: number) => (
+      render: (count: number | null) => count === null ? naCell : (
         <span style={{ 
           fontWeight: '500', 
           fontSize: '13px',
@@ -322,7 +477,7 @@ const AdminPolicyTypes = () => {
       dataIndex: "cancelled_count",
       width: 100,
       align: 'center' as const,
-      render: (count: number) => (
+      render: (count: number | null) => count === null ? naCell : (
         <span style={{ 
           fontWeight: '500', 
           fontSize: '13px',
@@ -363,7 +518,7 @@ const AdminPolicyTypes = () => {
   const getModalContent = () => {
     if (!selectedType) return { title: '', body: null, footer: null };
 
-    const config = getProductTypeConfig(selectedType.product_type);
+    const config = getProductTypeConfig(selectedType.product_type, selectedType.provider);
     const hasPolicies = selectedType.policies.length > 0;
     const recentPolicies = hasPolicies ? selectedType.policies.slice(0, 10) : [];
 
@@ -384,63 +539,64 @@ const AdminPolicyTypes = () => {
                 {selectedType.product_type || 'Uncategorized'}
               </h5>
               <div className="app-modal__hero-sub">
-                {selectedType.count} policies · KES {formatCurrency(selectedType.total_premium)} total premium
+                {selectedType.provider === 'MMF'
+                  ? `${selectedType.count} accounts`
+                  : `${selectedType.count} policies · KES ${formatCurrency(selectedType.total_premium)} total premium`}
               </div>
+              <div className="mt-1"><ProviderChip provider={selectedType.provider} /></div>
             </div>
           </div>
 
-          {/* Stats Grid */}
-          <div className="row g-2">
-            <div className="col-4">
-              <div className="app-modal__stat app-modal__stat--green">
-                <div className="app-modal__stat-value app-modal__stat-value--green">
-                  {selectedType.finalised_count || 0}
-                </div>
-                <div className="app-modal__stat-label">Finalised</div>
+          {/* Stats Grid — only the measures that apply to this provider */}
+          {(() => {
+            const tiles = [
+              { label: 'Finalised', value: selectedType.finalised_count, tone: 'green' },
+              { label: 'Active', value: selectedType.active_count, tone: 'blue' },
+              { label: 'Cancelled', value: selectedType.cancelled_count, tone: 'red' },
+            ].filter((t) => t.value !== null);
+            if (tiles.length === 0) return null;
+            return (
+              <div className="row g-2">
+                {tiles.map((t) => (
+                  <div key={t.label} className={tiles.length === 3 ? 'col-4' : 'col-6'}>
+                    <div className={`app-modal__stat app-modal__stat--${t.tone}`}>
+                      <div className={`app-modal__stat-value app-modal__stat-value--${t.tone}`}>{t.value || 0}</div>
+                      <div className="app-modal__stat-label">{t.label}</div>
+                    </div>
+                  </div>
+                ))}
               </div>
+            );
+          })()}
+
+          {selectedType.insurers && (
+            <div className="app-modal__small text-muted mt-2">
+              <strong>Insurers:</strong> {selectedType.insurers}
             </div>
-            <div className="col-4">
-              <div className="app-modal__stat app-modal__stat--blue">
-                <div className="app-modal__stat-value app-modal__stat-value--blue">
-                  {selectedType.active_count || 0}
-                </div>
-                <div className="app-modal__stat-label">Active</div>
-              </div>
-            </div>
-            <div className="col-4">
-              <div className="app-modal__stat app-modal__stat--red">
-                <div className="app-modal__stat-value app-modal__stat-value--red">
-                  {selectedType.cancelled_count || 0}
-                </div>
-                <div className="app-modal__stat-label">Cancelled</div>
-              </div>
-            </div>
-          </div>
+          )}
 
           {/* Recent Policies */}
           {hasPolicies && (
             <>
               <hr />
               <h6 className="mt-3 app-modal__heading">
-                <FileText size={14} className="me-1" /> Recent Policies
+                <FileText size={14} className="me-1" /> {selectedType.provider === 'GI & Medical' ? 'Entries' : 'Recent Policies'}
               </h6>
               <div className="app-modal__list">
-                {recentPolicies.map((policy: any, idx: number) => (
+                {recentPolicies.map((policy: ProductItem, idx: number) => (
                   <div key={idx} className="app-modal__list-item">
                     <div className="app-modal__shrink">
-                      <span className="fw-medium">{policy.policy_number}</span>
+                      <span className="fw-medium">{policy.ref}</span>
                       <span className="text-muted app-modal__tiny ms-2">
-                        {policy.client_name || 'N/A'}
+                        {policy.name}
                       </span>
                     </div>
                     <div>
-                      <span className={`badge ${policy.policy_status?.toLowerCase().includes('finalised') ? 'bg-success' : 
-                        policy.policy_status?.toLowerCase().includes('unfinalised') ? 'bg-warning text-dark' :
-                        policy.policy_status?.toLowerCase().includes('cancelled') ? 'bg-danger' : 'bg-secondary'}`}>
-                        {policy.policy_status || 'N/A'}
+                      <span className={`badge bg-${policy.tone}${policy.tone === 'warning' ? ' text-dark' : ''}`}>
+                        {policy.status}
                       </span>
                       <span className="ms-2 app-modal__small app-modal__value--success">
-                        KES {formatCurrency(policy.annualised_premium)}
+                        {policy.premium === null ? '—' : `KES ${formatCurrency(policy.premium)}`}
                       </span>
                     </div>
                   </div>
@@ -457,6 +613,11 @@ const AdminPolicyTypes = () => {
       ),
       footer: (
         <div className="modal-footer">
+          {selectedType.link && (
+            <Link to={selectedType.link} className="btn btn-primary" style={{ backgroundColor: '#2a9d36', borderColor: '#2a9d36' }}>
+              Open {selectedType.provider === 'ABSA' ? 'ABSA policies' : selectedType.provider === 'MMF' ? 'MMF accounts' : `${selectedType.provider} page`}
+            </Link>
+          )}
           <button type="button" className="btn btn-secondary" onClick={closeModal}>Close</button>
         </div>
       ),
@@ -512,7 +673,16 @@ const AdminPolicyTypes = () => {
                         Total: <strong className="text-dark">{filteredData.length}</strong> policy types
                       </p>
                     </div>
-                    <div className="col-auto">
+                    <div className="col-auto d-flex gap-2 flex-wrap">
+                      <select
+                        className="form-select form-select-sm"
+                        style={{ width: '150px' }}
+                        value={providerFilter}
+                        onChange={(e) => setProviderFilter(e.target.value as '' | Provider)}
+                      >
+                        <option value="">All providers</option>
+                        {PROVIDERS.map((p) => <option key={p} value={p}>{p}</option>)}
+                      </select>
                       <div className="input-group input-group-sm" style={{ width: '200px' }}>
                         <span className="input-group-text bg-white">
                           <Search size={14} className="text-muted" />
@@ -537,10 +707,10 @@ const AdminPolicyTypes = () => {
                       )}
 
                       {!loading && filteredData.map((item) => {
-                        const config = getProductTypeConfig(item.product_type);
+                        const config = getProductTypeConfig(item.product_type, item.provider);
                         return (
                           <div
-                            key={item.product_type}
+                            key={item.key}
                             className="m-card"
                             onClick={() => openModal(item)}
                           >
@@ -549,6 +719,7 @@ const AdminPolicyTypes = () => {
                               <span className="m-card__ref" style={{ color: config.color }}>
                                 <span style={{ fontSize: '16px', marginRight: '6px' }}>{config.icon}</span>
                                 {item.product_type || 'Uncategorized'}
+                                <span className="ms-2"><ProviderChip provider={item.provider} /></span>
                               </span>
                               <button
                                 className="btn btn-sm btn-link p-0 text-muted"
@@ -564,26 +735,26 @@ const AdminPolicyTypes = () => {
                             {/* Row 2: Policies + Premium */}
                             <div className="m-card__meta" style={{ paddingBottom: '8px' }}>
                               <span style={{ fontSize: '13px', fontWeight: '500' }}>
-                                {item.count} Policies
+                                {item.count} {item.provider === 'MMF' ? 'Accounts' : 'Policies'}
                               </span>
                               <span className="m-card__premium">
-                                KES {formatCurrency(item.total_premium)}
+                                {item.total_premium === null ? '' : `KES ${formatCurrency(item.total_premium)}`}
                               </span>
                             </div>
 
                             {/* Row 3: Status pills */}
                             <div className="d-flex gap-2 flex-wrap pt-2" style={{ borderTop: '1px solid #f1f3f5' }}>
-                              {item.finalised_count > 0 && (
+                              {(item.finalised_count || 0) > 0 && (
                                 <span className="badge" style={{ backgroundColor: '#e8f5e9', color: '#2a9d36', padding: '4px 8px', fontSize: '11px' }}>
                                   <CheckCircle size={10} className="me-1" /> {item.finalised_count} Finalised
                                 </span>
                               )}
-                              {item.active_count > 0 && (
+                              {(item.active_count || 0) > 0 && (
                                 <span className="badge" style={{ backgroundColor: '#cfe2ff', color: '#0d6efd', padding: '4px 8px', fontSize: '11px' }}>
                                   <FileText size={10} className="me-1" /> {item.active_count} Active
                                 </span>
                               )}
-                              {item.cancelled_count > 0 && (
+                              {(item.cancelled_count || 0) > 0 && (
                                 <span className="badge" style={{ backgroundColor: '#fde8ea', color: '#c70e2a', padding: '4px 8px', fontSize: '11px' }}>
                                   <XCircle size={10} className="me-1" /> {item.cancelled_count} Cancelled
                                 </span>
@@ -610,7 +781,7 @@ const AdminPolicyTypes = () => {
                         style={{ overflowX: "auto" }}
                         columns={columns}
                         dataSource={filteredData}
-                        rowKey={(record) => record.product_type}
+                        rowKey={(record) => record.key}
                         locale={{ emptyText: 'No policy types found' }}
                       />
                     </div>

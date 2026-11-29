@@ -11,6 +11,11 @@ import {
   TrendingUp,
   TrendingDown,
   AlertCircle,
+  Shield,
+  Calendar,
+  Layers,
+  Heart,
+  ArrowRight,
 } from 'react-feather';
 import { policyService } from '../../services/policy';
 import { clientService } from '../../services/client';
@@ -20,6 +25,7 @@ import SidebarNav from '../sidebar';
 import { dashboardService } from '../../services/dashboard';
 import { mmfService } from '../../services/mmf';
 import { omService } from '../../services/om';
+import { giService } from '../../services/gi';
 import { useIsMobile } from '../../hooks/useIsMobile';
 
 // ============================================================================
@@ -90,7 +96,21 @@ const AdminDashboard = () => {
   const [performance, setPerformance] = useState<{ years: number[]; actual: number[]; potential: number[] } | null>(null);
 
   const [mmfStats, setMmfStats] = useState<{ accounts: number; holderRows: number; distinctClients: number } | null>(null);
-  const [omStats, setOmStats] = useState<{ total: number; active: number; inArrears: number; activePremium: number; activeArrears: number } | null>(null);
+  const [omStats, setOmStats] = useState<{
+    total: number; active: number; inArrears: number; activePremium: number; activeArrears: number;
+    linkedClients?: number; activeAnnualPremium?: number; byStatus?: { name: string; count: number }[];
+  } | null>(null);
+  const [giStats, setGiStats] = useState<{
+    total: number; renewals: number; newBusiness: number; linked: number; linkedClients?: number;
+    totalPremium: number; renewalPremium: number; newBusinessPremium: number;
+    byCategory?: { name: string; renewals: number; newBusiness: number; premium: number }[];
+    byInsurer?: { name: string; count: number; premium: number }[];
+    byMonth?: { month: string; type: string; count: number; premium: number }[];
+  } | null>(null);
+  const [reach, setReach] = useState<{
+    clientsWithProducts: number; singleProvider: number; multiProvider: number;
+    topCombos: { name: string; count: number }[];
+  } | null>(null);
 
   useEffect(() => {
     const userData = authService.getCurrentUser();
@@ -133,6 +153,18 @@ useEffect(() => {
     }
   };
   loadOmStats();
+}, []);
+
+useEffect(() => {
+  dashboardService.getProviderReach()
+    .then((res) => { if (res.success) setReach(res.data); })
+    .catch((err) => console.error('Provider reach fetch failed:', err));
+}, []);
+
+useEffect(() => {
+  giService.getGiStats()
+    .then((res) => { if (res.success) setGiStats(res.data); })
+    .catch((err) => console.error('GI stats fetch failed:', err));
 }, []);
 
   // ==========================================================================
@@ -479,6 +511,136 @@ useEffect(() => {
     padding: { left: 8, right: 8 },
   },
 };
+
+  // ==========================================================================
+  // PORTFOLIO ACROSS PROVIDERS
+  // ==========================================================================
+
+  const OM_STATUS_COLORS: Record<string, string> = {
+    'Active': '#2a9d36', 'Paid up': '#0284c7', 'At risk': '#d97706',
+    'Encashed': '#6f42c1', 'Cancelled': '#c70e2a', 'Expired / other': '#94a3b8',
+  };
+  const omHealth = (omStats?.byStatus || []).filter((b) => b.count > 0);
+
+  const providerPremium = [
+    { name: 'ABSA', value: stats?.currentPremium || 0, color: '#c70e2a' },
+    { name: 'Old Mutual Life', value: omStats?.activeAnnualPremium || 0, color: '#2a9d36' },
+    { name: 'GI & Medical', value: giStats?.totalPremium || 0, color: '#0d6efd' },
+  ];
+  const providerPremiumTotal = providerPremium.reduce((a, b) => a + b.value, 0);
+
+  const providerBarOptions = {
+    chart: { type: 'bar' as const, toolbar: { show: false }, fontFamily: 'inherit' },
+    plotOptions: { bar: { horizontal: true, distributed: true, borderRadius: 4, barHeight: '55%' } },
+    colors: providerPremium.map((p) => p.color),
+    xaxis: {
+      categories: providerPremium.map((p) => p.name),
+      labels: { formatter: (v: any) => formatCompact(v), style: { colors: '#999', fontSize: '11px' } },
+    },
+    yaxis: { labels: { style: { colors: '#555', fontSize: '12px' } } },
+    dataLabels: {
+      enabled: true,
+      formatter: (v: any) => `KES ${formatCompact(v)}`,
+      style: { fontSize: '11px', fontWeight: 600 },
+    },
+    legend: { show: false },
+    grid: { borderColor: '#f1f1f1' },
+    tooltip: { y: { formatter: (v: any) => `KES ${formatCurrency(v)}` } },
+  };
+
+  const omHealthOptions = {
+    chart: { type: 'donut' as const, toolbar: { show: false }, fontFamily: 'inherit' },
+    labels: omHealth.map((b) => b.name),
+    colors: omHealth.map((b) => OM_STATUS_COLORS[b.name] || '#6c757d'),
+    legend: { position: 'bottom' as const, fontSize: '12px', labels: { colors: '#666' }, markers: { size: 4 } },
+    dataLabels: { enabled: false },
+    plotOptions: {
+      pie: {
+        donut: {
+          size: '68%',
+          labels: {
+            show: true,
+            total: {
+              show: true, label: 'OM policies', fontSize: '12px', color: '#999',
+              formatter: (w: any) => String(w.globals.seriesTotals.reduce((a: number, b: number) => a + b, 0)),
+            },
+            value: { fontSize: '20px', fontWeight: 700, color: '#333' },
+          },
+        },
+      },
+    },
+  };
+
+  const giMix = giStats?.byCategory || [];
+  const giMixOptions = {
+    chart: { type: 'bar' as const, stacked: true, toolbar: { show: false }, fontFamily: 'inherit' },
+    plotOptions: { bar: { horizontal: true, borderRadius: 3, barHeight: '55%' } },
+    colors: ['#0d6efd', '#2a9d36'],
+    xaxis: { categories: giMix.map((c) => c.name), labels: { style: { colors: '#999', fontSize: '11px' } } },
+    yaxis: { labels: { style: { colors: '#555', fontSize: '12px' } } },
+    dataLabels: { enabled: true, style: { fontSize: '11px' } },
+    legend: { position: 'bottom' as const, fontSize: '12px', labels: { colors: '#666' }, markers: { size: 4 } },
+    grid: { borderColor: '#f1f1f1' },
+    tooltip: {
+      y: {
+        formatter: (v: any, { dataPointIndex }: any) =>
+          `${v} · KES ${formatCompact(giMix[dataPointIndex]?.premium || 0)} premium (category)`,
+      },
+    },
+  };
+
+  const pct = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 100) : 0);
+
+  // GI renewals due this month and next (months as written in the workbook, e.g. "November")
+  const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  const monthIdx = new Date().getMonth();
+  const thisMonth = MONTHS[monthIdx];
+  const nextMonth = MONTHS[(monthIdx + 1) % 12];
+  const renewalRows = (giStats?.byMonth || []).filter((m) => m.type === 'RENEWAL');
+  const renewalsIn = (month: string) => renewalRows.filter((m) => m.month === month);
+  const dueNow = renewalsIn(thisMonth).reduce((a, m) => a + m.count, 0);
+  const dueNowPremium = renewalsIn(thisMonth).reduce((a, m) => a + m.premium, 0);
+  const dueNext = renewalsIn(nextMonth).reduce((a, m) => a + m.count, 0);
+  const renewalsTotal = renewalRows.reduce((a, m) => a + m.count, 0);
+  const renewalsToDate = renewalRows
+    .filter((m) => MONTHS.indexOf(m.month) >= 0 && MONTHS.indexOf(m.month) <= monthIdx)
+    .reduce((a, m) => a + m.count, 0);
+  const topCombo = reach?.topCombos?.[0];
+
+  const providerTiles = [
+    {
+      key: 'reach', label: 'Clients Across Providers', color: '#2c3e8f', bg: '#e0e7ff', icon: <Layers size={18} color="#2c3e8f" />,
+      to: '/clients',
+      value: reach?.multiProvider || 0, valueLabel: 'on 2+ providers',
+      line: topCombo ? `Top mix: ${topCombo.name} (${topCombo.count})` : 'No clients on more than one provider yet',
+      bar: pct(reach?.multiProvider || 0, reach?.clientsWithProducts || 0),
+      barLabel: `${pct(reach?.multiProvider || 0, reach?.clientsWithProducts || 0)}% of ${reach?.clientsWithProducts || 0} clients · ${reach?.singleProvider || 0} hold one provider only`,
+    },
+    {
+      key: 'om', label: 'Old Mutual Life', color: '#2a9d36', bg: '#eaf7ed', icon: <Shield size={18} color="#2a9d36" />,
+      to: '/om-policies',
+      value: omStats?.active || 0, valueLabel: 'active policies',
+      line: `KES ${formatCompact(omStats?.activeAnnualPremium)} annual premium · ${omStats?.linkedClients || 0} clients linked`,
+      bar: pct(omStats?.active || 0, omStats?.total || 0),
+      barLabel: `${pct(omStats?.active || 0, omStats?.total || 0)}% of ${omStats?.total || 0} policies active`,
+    },
+    {
+      key: 'gi', label: 'GI & Medical', color: '#0d6efd', bg: '#dbeafe', icon: <Heart size={18} color="#0d6efd" />,
+      to: '/gi-policies',
+      value: giStats?.total || 0, valueLabel: 'entries',
+      line: `${giStats?.renewals || 0} renewals · ${giStats?.newBusiness || 0} new · KES ${formatCompact(giStats?.totalPremium)}`,
+      bar: pct(giStats?.linked || 0, giStats?.total || 0),
+      barLabel: `${pct(giStats?.linked || 0, giStats?.total || 0)}% linked to CRM clients`,
+    },
+    {
+      key: 'renewals', label: `GI Renewals Due · ${thisMonth}`, color: '#d97706', bg: '#fff3e0', icon: <Calendar size={18} color="#d97706" />,
+      to: '/gi-policies',
+      value: dueNow, valueLabel: dueNow === 1 ? 'renewal' : 'renewals',
+      line: `KES ${formatCompact(dueNowPremium)} premium · ${dueNext} due in ${nextMonth}`,
+      bar: pct(renewalsToDate, renewalsTotal),
+      barLabel: `${renewalsToDate} of ${renewalsTotal} renewals for the year fall by end of ${thisMonth}`,
+    },
+  ];
 
   const pieChartOptions = {
     chart: {
@@ -874,6 +1036,118 @@ useEffect(() => {
 
           </div>
 
+          {/* ===== PORTFOLIO ACROSS PROVIDERS ===== */}
+          <div className="d-flex align-items-center justify-content-between mb-2">
+            <h5 className="portfolio-heading mb-0">Portfolio across providers</h5>
+            <Link to="/policy-types" className="kpi-sub">All products <ArrowRight size={12} /></Link>
+          </div>
+          <div className="row" style={{ marginBottom: '8px' }}>
+            {providerTiles.map((t) => (
+              <div key={t.key} className="col-xl-3 col-sm-6 col-12 mb-3">
+                <Link to={t.to} className="text-reset text-decoration-none">
+                  <div className="kpi-card provider-tile h-100" style={{ borderTop: `3px solid ${t.color}` }}>
+                    <div className="card-body kpi-body">
+                      <div className="d-flex align-items-center gap-2 mb-2">
+                        <span className="provider-tile__icon" style={{ backgroundColor: t.bg }}>{t.icon}</span>
+                        <span className="kpi-label mb-0">{t.label}</span>
+                      </div>
+                      <div className="d-flex align-items-baseline gap-2">
+                        <h3 className="kpi-value" style={{ color: t.color }}>{formatCurrency(t.value)}</h3>
+                        <span className="kpi-sub">{t.valueLabel}</span>
+                      </div>
+                      <span className="kpi-sub d-block mt-1">{t.line}</span>
+                      <div className="provider-tile__bar mt-3">
+                        <div style={{ width: `${t.bar}%`, backgroundColor: t.color }} />
+                      </div>
+                      <span className="kpi-sub d-block mt-1">{t.barLabel}</span>
+                    </div>
+                  </div>
+                </Link>
+              </div>
+            ))}
+          </div>
+
+          <div className="row" style={{ marginBottom: '20px' }}>
+            {/* Premium by provider */}
+            <div className="col-lg-4 col-md-6 col-12 mb-3">
+              <div className="kpi-card kpi-card--chart h-100">
+                <div className="card-header kpi-card-header">
+                  <h4 className="card-title">Annual Premium by Provider</h4>
+                  <p className="text-muted" style={{ fontSize: '12px', marginBottom: 0 }}>
+                    KES {formatCompact(providerPremiumTotal)} across ABSA, Old Mutual and GI
+                  </p>
+                </div>
+                <div className="card-body kpi-chart-body">
+                  {providerPremiumTotal > 0 ? (
+                    <ReactApexChart
+                      options={providerBarOptions}
+                      series={[{ name: 'Premium', data: providerPremium.map((p) => Math.round(p.value)) }]}
+                      type="bar"
+                      height={isMobile ? 220 : 260}
+                    />
+                  ) : (
+                    <div className="text-center text-muted py-4">No premium data</div>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Old Mutual book health */}
+            <div className="col-lg-4 col-md-6 col-12 mb-3">
+              <div className="kpi-card kpi-card--chart h-100">
+                <div className="card-header kpi-card-header">
+                  <h4 className="card-title">Old Mutual Book Health</h4>
+                  <p className="text-muted" style={{ fontSize: '12px', marginBottom: 0 }}>
+                    {omStats && omStats.inArrears > 0
+                      ? `${omStats.inArrears} active in arrears · KES ${formatCompact(omStats.activeArrears)}`
+                      : 'Policies by status reason'}
+                  </p>
+                </div>
+                <div className="card-body kpi-chart-body">
+                  {omHealth.length > 0 ? (
+                    <ReactApexChart
+                      options={omHealthOptions}
+                      series={omHealth.map((b) => b.count)}
+                      type="donut"
+                      height={isMobile ? 260 : 270}
+                    />
+                  ) : (
+                    <div className="text-center text-muted py-4">No Old Mutual data</div>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* GI & Medical mix */}
+            <div className="col-lg-4 col-md-12 col-12 mb-3">
+              <div className="kpi-card kpi-card--chart h-100">
+                <div className="card-header kpi-card-header">
+                  <h4 className="card-title">GI &amp; Medical Mix</h4>
+                  <p className="text-muted" style={{ fontSize: '12px', marginBottom: 0 }}>
+                    {giStats?.byInsurer && giStats.byInsurer.length > 0
+                      ? `Top insurer: ${giStats.byInsurer[0].name} (${giStats.byInsurer[0].count} of ${giStats.total})`
+                      : 'Renewals vs new business by category'}
+                  </p>
+                </div>
+                <div className="card-body kpi-chart-body">
+                  {giMix.length > 0 ? (
+                    <ReactApexChart
+                      options={giMixOptions}
+                      series={[
+                        { name: 'Renewals', data: giMix.map((c) => c.renewals) },
+                        { name: 'New business', data: giMix.map((c) => c.newBusiness) },
+                      ]}
+                      type="bar"
+                      height={isMobile ? 240 : 270}
+                    />
+                  ) : (
+                    <div className="text-center text-muted py-4">No GI &amp; Medical data</div>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+
           {/* ===== CHARTS ROW ===== */}
           <div className="row" style={{ marginBottom: '20px' }}>
 
@@ -1128,6 +1402,35 @@ useEffect(() => {
           font-weight: 600;
           margin-bottom: 2px;
           color: #1f2937;
+        }
+
+        .portfolio-heading {
+          font-size: 15px;
+          font-weight: 600;
+          color: #1f2937;
+        }
+
+        .provider-tile__icon {
+          width: 32px;
+          height: 32px;
+          border-radius: 50%;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          flex-shrink: 0;
+        }
+
+        .provider-tile__bar {
+          height: 6px;
+          border-radius: 3px;
+          background: #f1f3f5;
+          overflow: hidden;
+        }
+
+        .provider-tile__bar > div {
+          height: 100%;
+          border-radius: 3px;
+          transition: width 0.4s ease;
         }
 
         /* ── Mobile ── */
