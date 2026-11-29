@@ -95,6 +95,8 @@
         @include mixins.transition(all 0.4s ease);
     }
     .sidebar-menu {
+        // Room below the last item (Lock Screen) so it doesn't sit on the bottom edge
+        padding-bottom: 40px;
         & > ul {
             & > li {
                 margin-bottom: 3px;
@@ -298,3 +300,67 @@
         }
     }
 }
+
+// ============================================================================
+// COLLAPSED SIDEBAR — short headings (MN, AB, OM, GM, AT) instead of hiding them
+// ============================================================================
+
+.menu-title__short {
+    display: none;
+}
+
+@mixin collapsed-titles {
+    visibility: visible;
+    padding: 0;
+    text-align: center;
+    .menu-title__full {
+        display: none;
+    }
+    .menu-title__short {
+        display: inline;
+        visibility: visible;
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.5px;
+    }
+}
+
+// Desktop: collapsed with the toggle (hovering still expands it in full)
+.mini-sidebar:not(.expand-menu) .sidebar .menu-title {
+    @include mixins.respond-above(custom992) {
+        @include collapsed-titles;
+    }
+}
+
+// ============================================================================
+// MOBILE / TABLET — same idea as the desktop collapse: an icon strip that the
+// menu button expands over the page; tapping an item or outside collapses it.
+// ============================================================================
+
+@include mixins.respond-below(custom991) {
+    .sidebar {
+        margin-left: 0;
+        width: 64px;
+    }
+    body:not(.slide-nav) .sidebar {
+        .sidebar-menu > ul > li > a {
+            justify-content: center;
+            padding: 8px 0;
+            span {
+                display: none;
+            }
+        }
+        .menu-title {
+            @include collapsed-titles;
+        }
+    }
+    body.slide-nav .sidebar {
+        width: 225px;
+        box-shadow: 4px 0 16px rgba(0, 0, 0, 0.15);
+    }
+    // Page sits beside the strip; the expanded sidebar overlays it
+    body .page-wrapper {
+        margin-left: 64px;
+    }
+}
+

@@ -64,6 +64,35 @@ const SidebarNav = () => {
     document.body.classList.remove("expand-menu");
   }, [isMouseOverSidebar]);
 
+  // ---- Mobile: close the slide-in sidebar after navigating or tapping outside ----
+  // (desktop keeps the sidebar and page side by side; "slide-nav" only has effect below 992px)
+  const isMobileView = () => window.matchMedia("(max-width: 991.98px)").matches;
+  const closeMobileSidebar = () => document.body.classList.remove("slide-nav");
+
+  useEffect(() => {
+    if (isMobileView()) closeMobileSidebar();
+  }, [pathname]);
+
+  useEffect(() => {
+    const handleOutside = (e: MouseEvent | TouchEvent) => {
+      if (!document.body.classList.contains("slide-nav") || !isMobileView()) return;
+      const target = e.target as HTMLElement;
+      if (target.closest(".sidebar") || target.closest("#mobile_btn")) return;
+      closeMobileSidebar();
+    };
+    document.addEventListener("mousedown", handleOutside);
+    document.addEventListener("touchstart", handleOutside);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("touchstart", handleOutside);
+    };
+  }, []);
+
+  // Tapping a menu item (even the current page) closes the sidebar on mobile
+  const handleMenuClick = (e: React.MouseEvent) => {
+    if (isMobileView() && (e.target as HTMLElement).closest("a")) closeMobileSidebar();
+  };
+
   const HandleMouseEnter = () => {
     setMouseOverSidebar(true);
   };
@@ -92,13 +121,14 @@ const SidebarNav = () => {
               y: "scroll"
             }
           }}
-          style={{ height: "95vh" }}
+          style={{ height: "100%" }}
         >
           <div className="sidebar-inner slimscroll">
-            <div id="sidebar-menu" className="sidebar-menu">
+            <div id="sidebar-menu" className="sidebar-menu" onClick={handleMenuClick}>
               <ul>
                 <li className="menu-title">
-                  <span>MAIN</span>
+                  <span className="menu-title__full">MAIN</span>
+                  <span className="menu-title__short">MN</span>
                 </li>
                 <li className={pathname === all_routes.adminDashboard ? "active" : ""}>
                   <Link to="/admin-dashboard">
@@ -112,7 +142,8 @@ const SidebarNav = () => {
                   </Link>
                 </li>
                 <li className="menu-title">
-                  <span>ABSA</span>
+                  <span className="menu-title__full">ABSA</span>
+                  <span className="menu-title__short">AB</span>
                 </li>
                 <li className={pathname?.includes("/businesses") ? "active" : ""}>
                   <Link to="/businesses">
@@ -141,7 +172,8 @@ const SidebarNav = () => {
                   </Link>
                 </li>
                 <li className="menu-title">
-                  <span>OLD MUTUAL</span>
+                  <span className="menu-title__full">OLD MUTUAL</span>
+                  <span className="menu-title__short">OM</span>
                 </li>
                 <li className={pathname?.includes("/om-policies") ? "active" : ""}>
                   <Link to="/om-policies">
@@ -160,7 +192,8 @@ const SidebarNav = () => {
                   </Link>
                 </li>
                 <li className="menu-title">
-                  <span>GI & MEDICAL</span>
+                  <span className="menu-title__full">GI & MEDICAL</span>
+                  <span className="menu-title__short">GM</span>
                 </li>
                 <li className={pathname?.includes("/gi-policies") ? "active" : ""}>
                   <Link to="/gi-policies">
@@ -168,7 +201,8 @@ const SidebarNav = () => {
                   </Link>
                 </li>
                 <li className="menu-title">
-                  <span>Auth</span>
+                  <span className="menu-title__full">Auth</span>
+                  <span className="menu-title__short">AT</span>
                 </li>
                 <li className={pathname?.includes("whitelist") ? "active" : ""}>
                   <Link to="/whitelist">
