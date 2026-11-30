@@ -529,22 +529,35 @@ useEffect(() => {
   ];
   const providerPremiumTotal = providerPremium.reduce((a, b) => a + b.value, 0);
 
+  const providerPremiumMax = Math.max(...providerPremium.map((p) => p.value), 0);
   const providerBarOptions = {
     chart: { type: 'bar' as const, toolbar: { show: false }, fontFamily: 'inherit' },
-    plotOptions: { bar: { horizontal: true, distributed: true, borderRadius: 4, barHeight: '55%' } },
+    plotOptions: {
+      bar: {
+        horizontal: true, distributed: true, borderRadius: 4, barHeight: '55%',
+        dataLabels: { position: 'top' }, // value sits at the end of the bar
+      },
+    },
     colors: providerPremium.map((p) => p.color),
     xaxis: {
       categories: providerPremium.map((p) => p.name),
-      labels: { formatter: (v: any) => formatCompact(v), style: { colors: '#999', fontSize: '11px' } },
+      // Values are printed on the bars, so the crowded axis numbers are dropped
+      labels: { show: false },
+      axisTicks: { show: false },
+      axisBorder: { show: false },
+      // Head-room so the label after the longest bar isn't cut off
+      max: providerPremiumMax > 0 ? providerPremiumMax * 1.45 : undefined,
     },
     yaxis: { labels: { style: { colors: '#555', fontSize: '12px' } } },
     dataLabels: {
       enabled: true,
       formatter: (v: any) => `KES ${formatCompact(v)}`,
-      style: { fontSize: '11px', fontWeight: 600 },
+      offsetX: 8,
+      textAnchor: 'start' as const, // label starts just past the bar end, so small bars stay readable
+      style: { fontSize: '11px', fontWeight: 600, colors: ['#374151'] },
     },
     legend: { show: false },
-    grid: { borderColor: '#f1f1f1' },
+    grid: { borderColor: '#f1f1f1', xaxis: { lines: { show: false } } },
     tooltip: { y: { formatter: (v: any) => `KES ${formatCurrency(v)}` } },
   };
 
